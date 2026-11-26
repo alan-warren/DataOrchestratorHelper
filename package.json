@@ -4,6 +4,7 @@
   "private": true,
   "description": "Local schema discovery and validation for Colleague Data Access",
   "scripts": {
+    "download-schema": "node scripts/download-schema.js",
     "schema": "node scripts/schema.js",
     "test": "node --test"
   },

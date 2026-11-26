@@ -6,6 +6,18 @@ Local tools for exploring the current GraphQL introspection result, validating q
 
 Use Node.js 18 or newer. Keep the introspection response at `coll_api_introspection.json` in this directory, then run `npm install`. The file can be replaced at any time: every command reads it again. The `.gitignore` excludes the potentially sensitive schema and installed dependencies if this directory later becomes a repository.
 
+To download a fresh copy of the schema, run:
+
+```powershell
+npm run download-schema
+```
+
+The script prompts for the Ethos Integration URL (defaulting to `https://integrate.elluciancloud.ca/`) and your Ethos API key. API key input requires an interactive terminal and displays `*` for each character, including pasted text. Backspace removes a character, Ctrl+U clears the key, and Ctrl+C cancels. The API key and returned token are not written to disk.
+
+The script sends the API key only to the `/auth` endpoint, uses the returned response body as the bearer token for `/graphql`, and saves the GraphQL introspection result to `coll_api_introspection.json` with pretty JSON formatting. Animated status indicators show each request and the validation/save steps. During the response download, a progress bar and percentage appear when the server supplies a usable `Content-Length`. If the length is missing or the response is compressed, it shows downloaded bytes with an animation instead: compressed lengths cannot measure the decompressed bytes returned by Node's fetch. The bar measures response transfer, not the server's query execution; a spinner appears while waiting for the response. Redirected output uses plain status lines without animations.
+
+After downloading, the schema can be explored and validated with:
+
 ```powershell
 node scripts\schema.js search admissionApplications
 node scripts\schema.js field Query admissionApplications16
