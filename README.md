@@ -1,0 +1,50 @@
+# Colleague Data Access helpers
+
+Local tools for exploring the current GraphQL introspection result, validating queries, and developing DataConnect fittings without placing the entire schema in the conversation.
+
+## Setup
+
+Use Node.js 18 or newer. Keep the introspection response at `coll_api_introspection.json` in this directory, then run `npm install`. The file can be replaced at any time: every command reads it again. The `.gitignore` excludes the potentially sensitive schema and installed dependencies if this directory later becomes a repository.
+
+```powershell
+node scripts\schema.js search admissionApplications
+node scripts\schema.js field Query admissionApplications16
+node scripts\schema.js type F_AdmissionApplications16 academicPeriod
+node scripts\schema.js type F_AcademicPeriods16 code
+node scripts\schema.js field StringFilter EQ
+node scripts\schema.js validate examples\applicants-by-term.graphql
+node scripts\schema.js validate generated-pipelines\applicant-ldap-verification-feed\002-applicants-by-term.graphql
+npm test
+```
+
+`search` finds query root fields and type names; it defaults to 30 matches, with an optional limit of up to 200. `type` lists fields or enum values, capped at 80; an optional case-insensitive filter narrows the output. `field` prints a specific field, its arguments and available descriptions. The validator uses GraphQL's introspection-based schema validation and substitutes `0` for `{{context.initLimit}}`. It does not verify actual interpolation, execute queries, or establish server support, security, or performance.
+
+The workspace instructions and `colleague-data-access` skill guide future assistant sessions. Depending on the client, newly added instructions or skills may require reloading the workspace or starting a new session.
+
+## Example: applicants in a term
+
+The [applicant LDAP verification feed](generated-pipelines/applicant-ldap-verification-feed/README.md) contains the numbered fittings and complete setup instructions. A matching copy remains in `examples`. It selects applications by `academicPeriod16.code`, then follows the applicant relationship to credentials, birthdate, and addresses in a **single GraphQL query**. It relies on the current schema and must still be tested in DataConnect against actual data.
+
+1. Run [validate-term-transform.js](examples/validate-term-transform.js) as a JavaScript fitting. It checks `context.currentApplTerm` and `context.initLimit` before interpolation. It accepts only ASCII letters, digits, `_`, and `-` for the term, including `F26`. If your real term codes use other characters, use a runtime-supported GraphQL string encoder instead of expanding this allowlist blindly.
+2. Run [applicants-by-term.graphql](examples/applicants-by-term.graphql) as a GraphQL fitting with target `applicationsResponse`. The query uses Mustache placeholders for the term and limit. Only a runtime test can establish that substitution works.
+3. Run [applicants-by-term-transform.js](examples/applicants-by-term-transform.js). It reads `message.payload.applicationsResponse`, fails on GraphQL errors or malformed data, and replaces the payload with:
+
+   ```json
+   {
+     "applicants": [
+       { "colleagueId": "1234567", "dateOfBirth": "2000-01-01", "postalCode": "12345" }
+     ],
+     "applicationCounts": {
+       "returned": 1,
+       "total": 25,
+       "initLimit": 1,
+       "countMatchesTotal": false
+     }
+   }
+   ```
+
+The transform produces one row per applicant GUID, regardless of the number of applications. It uses the last `colleaguePersonId` credential and last address whose `addressType` is `home`, matching the supplied example. Missing birthdate, credential, or postal code becomes an empty string. A missing applicant or GUID is an error, since deduplication would be unreliable. No application status is excluded.
+
+Use a positive limit for interactive testing. Set the limit default parameter to `0` for integration pipelines or any run needing all results, and verify that the runtime treats `0` as unlimited.
+
+**Pagination is not yet verified.** The transform exposes count mismatches without throwing, and deduplicates only the applications in its current invocation. If DataConnect invokes transforms per page, a runtime-specific aggregation strategy is required. Verify `totalCount`, page aggregation, cross-page deduplication, address selection, permissions, nested relationship resolution, and query performance on representative data; schema validity alone does not establish these. Never use real student data in public issue reports or external tools.

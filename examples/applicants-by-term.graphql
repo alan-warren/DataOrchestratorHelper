@@ -1,0 +1,33 @@
+query ApplicantsByTerm {
+  admissionApplications16(
+    filter: { academicPeriod16: { code: { EQ: "{{context.currentApplTerm}}" } } }
+    limit: {{context.initLimit}}
+    sort: {id: ASC}
+  ) {
+    totalCount
+    edges {
+      node {
+        applicant12 {
+          id
+          dateOfBirth
+          credentials {
+            type
+            value
+          }
+          addresses {
+            type {
+              addressType
+            }
+            address11 {
+              place {
+                country {
+                  postalCode
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

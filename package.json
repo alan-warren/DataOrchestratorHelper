@@ -1,0 +1,13 @@
+{
+  "name": "colleague-data-access-helper",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local schema discovery and validation for Colleague Data Access",
+  "scripts": {
+    "schema": "node scripts/schema.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "graphql": "^16.11.0"
+  }
+}
