@@ -1,0 +1,51 @@
+query Chem1040F26StudentRoster {
+  sectionRegistrations16(
+    filter: {
+      status: {
+        registered: {
+          registrationStatus: { EQ: registered }
+        }
+      }
+      section16: {
+        academicPeriod16: {
+          code: { EQ: "F26" }
+        }
+        course16: {
+          subject6: {
+            abbreviation: { EQ: "CHEM" }
+          }
+          number: { EQ: "1040" }
+        }
+      }
+    }
+    limit: {{context.initLimit}}
+    sort: {id: ASC}
+  ) {
+    totalCount
+    edges {
+      node {
+        registrant12 {
+          names {
+            type {
+              category
+            }
+            preference
+            firstName
+            middleName
+            lastName
+          }
+        }
+        section16 {
+          code
+          number
+          titles {
+            type1 {
+              code
+            }
+            value
+          }
+        }
+      }
+    }
+  }
+}
