@@ -1,0 +1,52 @@
+{
+  "name": "guelph-number-of-students",
+  "description": "Get number of guelph students",
+  "parameters": [
+    {
+      "name": "ethosApiKey",
+      "type": "string",
+      "sensitive": true
+    }
+  ],
+  "apiDefinition": {
+    "authType": "userToken",
+    "httpVerb": "GET",
+    "outputSchema": {
+      "type": "object",
+      "$schema": "http://json-schema.org/draft-04/schema#",
+      "properties": {
+        "numberOfStudents": {
+          "type": "number"
+        }
+      }
+    }
+  },
+  "pipeline": [
+    "Ethos Proxy Get",
+    "JavaScript Transform"
+  ],
+  "segments": {
+    "Ethos Proxy Get": {
+      "class": "ethosProxyGet",
+      "config": {
+        "resource": "students?limit=1",
+        "acceptVersions": [
+          "16"
+        ],
+        "resultHeaders": "theHeaders",
+        "cache": false,
+        "ignoreErrors": false,
+        "apiKey": "ethosApiKey"
+      }
+    },
+    "JavaScript Transform": {
+      "class": "JavaScriptTransform",
+      "config": {
+        "pushUndefined": true,
+        "stopOnError": false,
+        "draft": false,
+        "code": "function transform (message, context) {\n  const headersCount = message.header.theHeaders[\"x-total-count\"];\n  console.log(message)\n  return {\n    numberOfStudents: headersCount\n  };\n}"
+      }
+    }
+  }
+}

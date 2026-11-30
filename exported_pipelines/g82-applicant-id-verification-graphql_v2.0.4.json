@@ -1,0 +1,84 @@
+{
+  "name": "g82-applicant-id-verification-graphql",
+  "description": "The GraphQL Approach",
+  "parameters": [
+    {
+      "name": "ethosApiKey",
+      "type": "string",
+      "sensitive": true
+    },
+    {
+      "name": "currentApplTerm",
+      "type": "string",
+      "default": "F26"
+    },
+    {
+      "name": "initLimit",
+      "type": "number",
+      "default": 0
+    },
+    {
+      "name": "privateKey",
+      "type": "string",
+      "required": true,
+      "multiline": true,
+      "sensitive": true,
+      "description": "An OpenSSH formatted private key, the public key must be in the receiver's authorized_keys file"
+    }
+  ],
+  "pipeline": [
+    "JT - Validate Term",
+    "GQ - Applicant Address By Term",
+    "JT- Condense Output",
+    "JT - Array to Buffer",
+    "SFTP Put"
+  ],
+  "segments": {
+    "JT - Validate Term": {
+      "class": "JavaScriptTransform",
+      "config": {
+        "pushUndefined": true,
+        "stopOnError": false,
+        "draft": false,
+        "code": "function transform(message, context) {\n  if (!context || typeof context.currentApplTerm !== 'string' ||\n      !/^[A-Za-z0-9_-]+$/.test(context.currentApplTerm)) {\n    throw new Error('currentApplTerm must contain only letters, digits, underscores, or hyphens');\n  }\n  const limit = context.initLimit;\n  if ((typeof limit !== 'number' && typeof limit !== 'string') ||\n      !/^(0|[1-9][0-9]*)$/.test(String(limit)) ||\n      Number(limit) > 2147483647) {\n    throw new Error('initLimit must be a non-negative GraphQL integer');\n  }\n  return message;\n}"
+      }
+    },
+    "GQ - Applicant Address By Term": {
+      "class": "ethosGraphql",
+      "config": {
+        "query": "query ApplicantsByTerm {\n  admissionApplications16(\n    limit: 2000\n    sort: {id: ASC}\n    filter: { academicPeriod16: { code: { EQ: \"{{context.currentApplTerm}}\" } } }\n  ) {\n    totalCount\n    edges {\n      node {\n        applicant12 {\n          id\n          dateOfBirth\n          credentials {\n            type\n            value\n          }\n          addresses {\n            type {\n              addressType\n            }\n            address11 {\n              place {\n                country {\n                  postalCode\n                }\n              }\n            }\n          }\n        }\n      }\n    }\n  }\n}\n",
+        "target": "applicationsResponse",
+        "ignoreErrors": false,
+        "apiKey": "ethosApiKey"
+      }
+    },
+    "JT- Condense Output": {
+      "class": "JavaScriptTransform",
+      "config": {
+        "pushUndefined": true,
+        "stopOnError": false,
+        "draft": false,
+        "code": "function transform(message, context) {\r\n  const response = message.payload.applicationsResponse;\r\n  if (!response || (response.errors != null &&\r\n      (!Array.isArray(response.errors) || response.errors.length))) {\r\n    throw new Error('Applications GraphQL response is missing or contains errors');\r\n  }\r\n\r\n  const applications = response.data && response.data.admissionApplications16;\r\n  if (!applications || !Array.isArray(applications.edges) ||\r\n      (applications.totalCount != null && !Number.isInteger(applications.totalCount))) {\r\n    throw new Error('Applications response has invalid edges or totalCount');\r\n  }\r\n  if (!context || context.initLimit == null) {\r\n    throw new Error('initLimit is missing from context');\r\n  }\r\n\r\n  const people = new Map();\r\n  for (const edge of applications.edges) {\r\n    const person = edge && edge.node && edge.node.applicant12;\r\n    if (!person || !person.id) {\r\n      throw new Error('Application is missing its applicant or applicant ID');\r\n    }\r\n    if (people.has(person.id)) continue;\r\n\r\n    let colleagueId = '';\r\n    let postalCode = '';\r\n    for (const credential of person.credentials || []) {\r\n      if (credential && credential.type === 'colleaguePersonId') {\r\n        colleagueId = credential.value || '';\r\n      }\r\n    }\r\n    for (const address of person.addresses || []) {\r\n      if (address && address.type && address.type.addressType === 'home') {\r\n        const country = address.address11 && address.address11.place &&\r\n          address.address11.place.country;\r\n        postalCode = (country && country.postalCode) || '';\r\n      }\r\n    }\r\n    people.set(person.id, {\r\n      colleagueId,\r\n      dateOfBirth: person.dateOfBirth || '',\r\n      postalCode\r\n    });\r\n  }\r\n\r\n  const totalCount = applications.totalCount == null ? null : applications.totalCount;\r\n  message.payload = {\r\n    applicants: Array.from(people.values()),\r\n    applicationCounts: {\r\n      returned: applications.edges.length,\r\n      total: totalCount,\r\n      initLimit: context.initLimit,\r\n      countMatchesTotal: totalCount == null ? null : applications.edges.length === totalCount\r\n    }\r\n  };\r\n  return message;\r\n}\r\n"
+      }
+    },
+    "JT - Array to Buffer": {
+      "class": "JavaScriptTransform",
+      "config": {
+        "pushUndefined": true,
+        "stopOnError": false,
+        "draft": false,
+        "code": "function transform (message, context) {\n  // Put your code here.\n  let buffer = \"\";\n  message.payload.applicants.forEach( (rec) => {\n    buffer += rec.colleagueId + \"|\" + rec.dateOfBirth + \"|\" +  rec.postalCode + \"\\n\";\n  });\n  message.payload = buffer;\n  return message;\n}"
+      }
+    },
+    "SFTP Put": {
+      "class": "sftpPut",
+      "config": {
+        "privateKey": "privateKey",
+        "username": "iam-sis-sftp",
+        "host": "131.104.16.89",
+        "fileName": "/data/ldapThingFromGraphQL.csv",
+        "push": false
+      }
+    }
+  }
+}

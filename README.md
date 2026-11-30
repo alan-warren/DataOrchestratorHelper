@@ -31,7 +31,7 @@ npm test
 
 `search` finds query root fields and type names; it defaults to 30 matches, with an optional limit of up to 200. `type` lists fields or enum values, capped at 80; an optional case-insensitive filter narrows the output. `field` prints a specific field, its arguments and available descriptions. The validator uses GraphQL's introspection-based schema validation and substitutes `0` for `{{context.initLimit}}`. It does not verify actual interpolation, execute queries, or establish server support, security, or performance.
 
-The workspace instructions and `colleague-data-access` skill guide future assistant sessions. Depending on the client, newly added instructions or skills may require reloading the workspace or starting a new session.
+The workspace instructions and `colleague-data-access` skill guide future assistant sessions. The `colleague-api-catalog` skill provides a bounded search workflow for the locally downloaded, Git-ignored API YAML catalog used in non-GraphQL integrations. Depending on the client, newly added instructions or skills may require reloading the workspace or starting a new session.
 
 ## Example: applicants in a term
 

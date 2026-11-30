@@ -1,0 +1,69 @@
+{
+  "name": "g82-applicant-verification-eapi",
+  "parameters": [
+    {
+      "name": "ethosApiKey",
+      "type": "string",
+      "sensitive": true
+    },
+    {
+      "name": "initLimit",
+      "type": "number",
+      "default": 0
+    },
+    {
+      "name": "privateKey",
+      "type": "string",
+      "multiline": true,
+      "sensitive": true
+    },
+    {
+      "name": "currentApplTerm",
+      "type": "string",
+      "default": "F26",
+      "required": true
+    }
+  ],
+  "pipeline": [
+    "Get from EAPI Named Query",
+    "JT - Array to Buffer",
+    "SFTP Put"
+  ],
+  "segments": {
+    "Get from EAPI Named Query": {
+      "class": "ethosProxyGetFilter",
+      "config": {
+        "resource": "admission-applications",
+        "filter": "?academicPeriodId={\"academicPeriodId\":\"{{context.currentApplTerm}}\"}&limit={{context.initLimit}}",
+        "payloadTargetPath": "applicantInfo",
+        "acceptVersions": [
+          "1"
+        ],
+        "altRepresentation": "x-acct-verification-ldap",
+        "cache": false,
+        "queryByPost": false,
+        "ignoreErrors": false,
+        "apiKey": "ethosApiKey"
+      }
+    },
+    "JT - Array to Buffer": {
+      "class": "JavaScriptTransform",
+      "config": {
+        "pushUndefined": true,
+        "stopOnError": false,
+        "draft": false,
+        "code": "function transform(message, context) {\r\n    console.log(\"Starting task to flatten response json to a CSV buffer\");\r\n    let buffer = \"\";\r\n    message.payload.applicantInfo.forEach((applicant) => {\r\n        buffer += (applicant?.applApplicant ?? \"\") + \"|\"\r\n            + (applicant?.birthDate ?? \"\") + \"|\"\r\n            + (applicant?.personG82HomeZip ?? \"\") + \"\\n\";\r\n    });\r\n    message.payload = buffer;\r\n\r\n    return message;\r\n}"
+      }
+    },
+    "SFTP Put": {
+      "class": "sftpPut",
+      "config": {
+        "privateKey": "privateKey",
+        "username": "iam-sis-sftp",
+        "host": "131.104.16.89",
+        "fileName": "/data/ldapFromEAPI.csv",
+        "push": false
+      }
+    }
+  }
+}

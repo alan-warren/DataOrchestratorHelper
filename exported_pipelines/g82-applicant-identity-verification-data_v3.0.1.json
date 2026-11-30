@@ -1,0 +1,196 @@
+{
+  "name": "g82-applicant-identity-verification-data",
+  "description": "Data required for applicant credential verification",
+  "parameters": [
+    {
+      "name": "ethosApiKey",
+      "type": "string",
+      "sensitive": true
+    },
+    {
+      "name": "currentApplTerm",
+      "type": "string",
+      "default": "F26"
+    },
+    {
+      "name": "privateKey",
+      "type": "string",
+      "required": true,
+      "multiline": true,
+      "sensitive": true
+    },
+    {
+      "name": "initLimit",
+      "label": "Limit Initial Query Results To",
+      "description": "Enter 0 to allow to run against entire Term, or a number to limit the initial applications load so you can test in the Integration Designer.",
+      "type": "number",
+      "required": true,
+      "default": 0
+    }
+  ],
+  "pipeline": [
+    "Get Acad Period GUID",
+    "Set acadPeriodId",
+    "Get Applications For Term",
+    "JT - Extract Applicant Id",
+    "For Each Applicant",
+    "Get Person",
+    "JT - Condense Person Object",
+    "Get Address",
+    "JT - Just Postal Code",
+    "Delimited Formatter",
+    "Reducer",
+    "JT - Array to Buffer",
+    "SFTP Put"
+  ],
+  "segments": {
+    "Get Acad Period GUID": {
+      "class": "ethosProxyGetFilter",
+      "config": {
+        "resource": "academic-periods",
+        "filter": "criteria={\"code\":\"{{context.currentApplTerm}}\"}",
+        "payloadTargetPath": "acadPeriod",
+        "acceptVersions": [
+          "16"
+        ],
+        "cache": false,
+        "queryByPost": false,
+        "ignoreErrors": false,
+        "apiKey": "ethosApiKey"
+      }
+    },
+    "Set acadPeriodId": {
+      "class": "addToContext",
+      "config": {
+        "source": "acadPeriod[0].id",
+        "target": "acadPeriodId"
+      }
+    },
+    "Get Applications For Term": {
+      "class": "ethosProxyGetFilter",
+      "config": {
+        "resource": "admission-applications",
+        "filter": "?limit={{context.initLimit}}&criteria={\"academicPeriod\":{\"id\":\"{{context.acadPeriodId}}\"}}",
+        "payloadTargetPath": "applications",
+        "acceptVersions": [
+          "16"
+        ],
+        "cache": false,
+        "queryByPost": false,
+        "ignoreErrors": false,
+        "apiKey": "ethosApiKey"
+      }
+    },
+    "JT - Extract Applicant Id": {
+      "class": "JavaScriptTransform",
+      "config": {
+        "pushUndefined": true,
+        "stopOnError": false,
+        "draft": false,
+        "code": "function transform (message, context) {\n  // Put your code here.\n  let applicantIds = [];\n  message.payload.applications.forEach( (appl) => {\n    applicantIds.push({\"id\":appl.applicant.id});\n  });\n  message.payload = { \"applicantIds\":applicantIds };\n  return message;\n}\n"
+      }
+    },
+    "For Each Applicant": {
+      "class": "forEach",
+      "config": {
+        "source": "payload.applicantIds"
+      }
+    },
+    "Get Person": {
+      "class": "ethosProxyGet",
+      "config": {
+        "resource": "persons",
+        "acceptVersions": [
+          "12"
+        ],
+        "idFromPayload": "$.id",
+        "target": "persons",
+        "cache": false,
+        "ignoreErrors": false,
+        "apiKey": "ethosApiKey"
+      }
+    },
+    "JT - Condense Person Object": {
+      "class": "JavaScriptTransform",
+      "description": "Extract birthdate, address ID, colleague ID, and GUID from person",
+      "config": {
+        "pushUndefined": true,
+        "stopOnError": false,
+        "draft": false,
+        "code": "function transform (message, context) {\n  // Put your code here.\n  \n  p = message.payload.persons;\n  let collId = \"\";\n  let addrId = \"\";\n  \n  p.credentials.forEach( (cred) => {\n      if(cred.type == \"colleaguePersonId\"){\n        collId = cred.value; \n      }\n  });\n  p.addresses.forEach( (addr) => {\n    if(addr.type.addressType == \"home\"){\n      addrId = addr.address.id;\n    }\n  });\n  let newRecord = {\n    \"dateOfBirth\":p.dateOfBirth,\n    \"colleagueId\":collId,\n    \"addressId\":addrId,\n    \"personGuid\":p.id\n  }\n  message.payload = newRecord;\n  return message;\n}\n"
+      }
+    },
+    "Get Address": {
+      "class": "ethosProxyGet",
+      "config": {
+        "resource": "addresses",
+        "acceptVersions": [
+          "11"
+        ],
+        "idFromPayload": "$.addressId",
+        "target": "addressRecord",
+        "cache": false,
+        "ignoreErrors": false,
+        "apiKey": "ethosApiKey"
+      }
+    },
+    "JT - Just Postal Code": {
+      "class": "JavaScriptTransform",
+      "config": {
+        "pushUndefined": true,
+        "stopOnError": false,
+        "draft": false,
+        "code": "function transform (message, context) {\n  // Put your code here.\n  message.payload.postalCode = \"\";\n  message.payload.postalCode = message.payload.addressRecord.place.country.postalCode;\n  delete message.payload.addressRecord;\n  return message;\n}\n"
+      }
+    },
+    "Delimited Formatter": {
+      "class": "delimitedFormatter",
+      "config": {
+        "delimiter": "|",
+        "normalizeColumns": false,
+        "detail": {
+          "columns": [
+            {
+              "path": "colleagueId",
+              "label": "colleagueId"
+            },
+            {
+              "path": "dateOfBirth",
+              "label": "dateOfBirth"
+            },
+            {
+              "path": "postalCode",
+              "label": "postalCode"
+            }
+          ]
+        }
+      }
+    },
+    "Reducer": {
+      "class": "reducer",
+      "config": {
+        "accumulator": "payload.reducedArray"
+      }
+    },
+    "JT - Array to Buffer": {
+      "class": "JavaScriptTransform",
+      "description": "The SFTP put blasts the delimited output without record separators (newlines)",
+      "config": {
+        "pushUndefined": true,
+        "stopOnError": false,
+        "draft": false,
+        "code": "function transform (message, context) {\n  // Put your code here.\n  let buffer = \"\";\n  message.payload.reducedArray.forEach( (line) => {\n    buffer += line + \"\\n\";\n  });\n  message.payload = buffer;\n  return message;\n}\n"
+      }
+    },
+    "SFTP Put": {
+      "class": "sftpPut",
+      "config": {
+        "privateKey": "privateKey",
+        "username": "iam-sis-sftp",
+        "host": "131.104.16.89",
+        "fileName": "/data/ldapThing.csv",
+        "push": false
+      }
+    }
+  }
+}
