@@ -1,0 +1,39 @@
+{
+  "name": "example-eapi-with-context",
+  "description": "EAPI pipeline using context extraction for multi-step queries",
+  "parameters": [
+    {
+      "name": "ethosApiKey",
+      "type": "string",
+      "sensitive": true,
+      "description": "Ethos API key for Data Access authentication"
+    },
+    {
+      "name": "academicTerm",
+      "type": "string",
+      "default": "F26",
+      "required": true,
+      "description": "Academic term code"
+    },
+    {
+      "name": "initLimit",
+      "type": "number",
+      "default": 0,
+      "description": "Limit initial query results to N records (0 = unlimited)"
+    },
+    {
+      "name": "privateKey",
+      "type": "string",
+      "required": true,
+      "multiline": true,
+      "sensitive": true,
+      "description": "OpenSSH formatted private key for SFTP authentication"
+    }
+  ],
+  "segments": [
+    {
+      "type": "eapi",
+      "name": "EAPI - Get Academic Period",
+      "resource": "academic-periods",
+      "filter": "?criteria={\\\"code\\\":\\\"{{context.academicTerm}}\\\"}",
+      "options": {\n        "target": "academicPeriods",\n        "versions": ["16"],\n        "cache": false\n      }\n    },\n    {\n      "type": "javascript",\n      "name": "JT - Extract Period ID",\n      "code": "function transform(message, context) {\n  const periods = message.payload.academicPeriods;\n  if (!Array.isArray(periods) || periods.length === 0) {\n    throw new Error(`No academic period found for term ${context.academicTerm}`);\n  }\n  \n  // Store the ID in context for next segment\n  context.acadPeriodId = periods[0].id;\n  console.log(`Found academic period ID: ${periods[0].id}`);\n  \n  return message;\n}",\n      "options": { "stopOnError": false }\n    },\n    {\n      "type": "eapi",\n      "name": "EAPI - Get Applications",\n      "resource": "admission-applications",\n      "filter": "?limit={{context.initLimit}}&criteria={\\\"academicPeriod\\\":{\\\"id\\\":\\\"{{context.acadPeriodId}}\\\"}}\",\n      "options": {\n        "target": "applications",\n        "versions": ["16"],\n        "cache": false\n      }\n    },\n    {\n      "type": "javascript",\n      "name": "JT - Extract Applicant Data",\n      "code": "function transform(message, context) {\n  const applications = message.payload.applications;\n  if (!Array.isArray(applications)) {\n    throw new Error('No applications returned from EAPI');\n  }\n\n  console.log(`Processing ${applications.length} applications`);\n\n  const applicants = [];\n  const seen = new Set();\n\n  for (const app of applications) {\n    const id = app.id || app.applicant;\n    \n    if (!id || seen.has(id)) continue;\n    seen.add(id);\n\n    applicants.push({\n      applicantId: id,\n      colleagueId: app.colleaguePersonId || '',\n      firstName: app.firstName || '',\n      lastName: app.lastName || '',\n      dateOfBirth: app.dateOfBirth || '',\n      email: app.email || ''\n    });\n  }\n\n  message.payload = applicants;\n  return message;\n}",\n      "options": { "stopOnError": false }\n    },\n    {\n      "type": "javascript",\n      "name": "JT - Format CSV Buffer",\n      "code": "function transform(message, context) {\n  const applicants = message.payload;\n  \n  let buffer = \\\"ApplicantID|FirstName|LastName|DateOfBirth|Email\\\\n\\\";\n  \n  for (const app of applicants) {\n    buffer += `${app.applicantId}|${app.firstName}|${app.lastName}|${app.dateOfBirth}|${app.email}\\\\n`;\n  }\n  \n  console.log(`Generated CSV with ${applicants.length} records`);\n  message.payload = buffer;\n  return message;\n}",\n      "options": { "stopOnError": false }\n    },\n    {\n      "type": "sftp",\n      "name": "SFTP - Upload Applicants",\n      "options": {\n        "privateKey": "privateKey",\n        "username": "iam-sis-sftp",\n        "host": "131.104.16.89",\n        "fileName": "/data/applicants-{{context.academicTerm}}.csv",\n        "push": false\n      }\n    }\n  ]\n}

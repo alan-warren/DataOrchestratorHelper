@@ -1,0 +1,69 @@
+{
+  "name": "example-eapi-pipeline",
+  "description": "Example pipeline using EAPI to fetch data",
+  "parameters": [
+    {
+      "name": "ethosApiKey",
+      "type": "string",
+      "sensitive": true
+    },
+    {
+      "name": "currentTerm",
+      "type": "string",
+      "default": "F26"
+    },
+    {
+      "name": "initLimit",
+      "type": "number",
+      "default": 0
+    },
+    {
+      "name": "privateKey",
+      "type": "string",
+      "required": true,
+      "multiline": true,
+      "sensitive": true
+    }
+  ],
+  "pipeline": [
+    "Get from EAPI",
+    "JT - Array to Buffer",
+    "SFTP Put"
+  ],
+  "segments": {
+    "Get from EAPI": {
+      "class": "ethosProxyGetFilter",
+      "config": {
+        "resource": "admission-applications",
+        "filter": "?limit={{context.initLimit}}&criteria={\"academicPeriod\":{\"code\":\"{{context.currentTerm}}\"}}",
+        "payloadTargetPath": "applicantInfo",
+        "acceptVersions": [
+          "16"
+        ],
+        "cache": false,
+        "queryByPost": false,
+        "ignoreErrors": false,
+        "apiKey": "ethosApiKey"
+      }
+    },
+    "JT - Array to Buffer": {
+      "class": "JavaScriptTransform",
+      "config": {
+        "pushUndefined": true,
+        "stopOnError": false,
+        "draft": false,
+        "code": "function transform(message, context) {\n  let buffer = \"\";\n  message.payload.applicantInfo.forEach((item) => {\n    buffer += (item?.id ?? \"\") + \"|\" + (item?.name ?? \"\") + \"\\n\";\n  });\n  message.payload = buffer;\n  return message;\n}"
+      }
+    },
+    "SFTP Put": {
+      "class": "sftpPut",
+      "config": {
+        "privateKey": "privateKey",
+        "username": "iam-sis-sftp",
+        "host": "131.104.16.89",
+        "fileName": "/data/eapi-output.csv",
+        "push": false
+      }
+    }
+  }
+}

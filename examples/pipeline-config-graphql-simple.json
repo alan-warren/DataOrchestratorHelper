@@ -1,0 +1,54 @@
+{
+  "name": "example-graphql-simple",
+  "description": "Simple GraphQL pipeline fetching students and exporting to CSV",
+  "parameters": [
+    {
+      "name": "ethosApiKey",
+      "type": "string",
+      "sensitive": true,
+      "description": "Ethos API key for Data Access authentication"
+    },
+    {
+      "name": "academicTerm",
+      "type": "string",
+      "default": "F26",
+      "description": "Academic term code (e.g., F26 for Fall 2026)"
+    },
+    {
+      "name": "initLimit",
+      "type": "number",
+      "default": 0,
+      "description": "Limit initial query results to N records (0 = unlimited)"
+    },
+    {
+      "name": "privateKey",
+      "type": "string",
+      "required": true,
+      "multiline": true,
+      "sensitive": true,
+      "description": "OpenSSH formatted private key for SFTP authentication"
+    }
+  ],
+  "segments": [
+    {
+      "type": "javascript",
+      "name": "JT - Validate Inputs",
+      "code": "function transform(message, context) {\n  if (!context || typeof context.academicTerm !== 'string' ||\n      !/^[A-Za-z0-9_-]+$/.test(context.academicTerm)) {\n    throw new Error('academicTerm must contain only letters, digits, underscores, or hyphens');\n  }\n  const limit = context.initLimit;\n  if ((typeof limit !== 'number' && typeof limit !== 'string') ||\n      !/^(0|[1-9][0-9]*)$/.test(String(limit)) ||\n      Number(limit) > 2147483647) {\n    throw new Error('initLimit must be a non-negative GraphQL integer');\n  }\n  return message;\n}",
+      "options": { "stopOnError": false }
+    },
+    {
+      "type": "graphql",
+      "name": "GQ - Fetch Students",
+      "query": "query GetStudents {\n  students16(\n    limit: {{context.initLimit}}\n    sort: {id: ASC}\n    filter: { academicPeriod16: { code: { EQ: \\\"{{context.academicTerm}}\\\" } } }\n  ) {\n    totalCount\n    edges {\n      node {\n        id\n        firstName\n        lastName\n        emailAddresses {\n          emailAddress\n          type\n        }\n      }\n    }\n  }\n}",
+      "options": { "target": "studentsResponse" }
+    },
+    {
+      "type": "javascript",
+      "name": "JT - Transform to CSV",
+      "code": "function transform(message, context) {\n  const response = message.payload.studentsResponse;\n  if (!response || (response.errors != null &&\n      (!Array.isArray(response.errors) || response.errors.length))) {\n    throw new Error('GraphQL response contains errors');\n  }\n\n  const data = response.data?.students16;\n  if (!data || !Array.isArray(data.edges)) {\n    throw new Error('No student data returned from query');\n  }\n\n  console.log(`Returned ${data.edges.length} students, total count: ${data.totalCount}`);\n  if (context.initLimit > 0 && data.edges.length >= context.initLimit) {\n    console.warn(`Results may be limited by initLimit=${context.initLimit}`);\n  }\n\n  let buffer = \\\"StudentID|FirstName|LastName|Email\\\\n\\\";\n  const seen = new Set();\n\n  for (const edge of data.edges) {\n    const student = edge.node;\n    if (!student.id || seen.has(student.id)) continue;\n    seen.add(student.id);\n\n    const email = (student.emailAddresses?.find(e => e.type === 'primary') || student.emailAddresses?.[0])?.emailAddress || '';\n    buffer += `${student.id}|${student.firstName || ''}|${student.lastName || ''}|${email}\\\\n`;\n  }\n\n  message.payload = buffer;\n  return message;\n}",
+      "options": { "stopOnError": false }
+    },
+    {
+      "type": "sftp",
+      "name": "SFTP - Upload CSV",
+      "options": {\n        "privateKey": "privateKey",\n        "username": "iam-sis-sftp",\n        "host": "131.104.16.89",\n        "fileName": "/data/students-{{context.academicTerm}}.csv",\n        "push": false\n      }\n    }\n  ]\n}

@@ -1,0 +1,74 @@
+{
+  "name": "example-graphql-pipeline",
+  "description": "Example pipeline using GraphQL to fetch data",
+  "parameters": [
+    {
+      "name": "ethosApiKey",
+      "type": "string",
+      "sensitive": true
+    },
+    {
+      "name": "currentTerm",
+      "type": "string",
+      "default": "F26"
+    },
+    {
+      "name": "initLimit",
+      "type": "number",
+      "default": 0
+    },
+    {
+      "name": "privateKey",
+      "type": "string",
+      "required": true,
+      "multiline": true,
+      "sensitive": true,
+      "description": "OpenSSH formatted private key"
+    }
+  ],
+  "pipeline": [
+    "JT - Validate Term",
+    "GQ - Query Data",
+    "JT - Transform Data",
+    "SFTP Put"
+  ],
+  "segments": {
+    "JT - Validate Term": {
+      "class": "JavaScriptTransform",
+      "config": {
+        "pushUndefined": true,
+        "stopOnError": false,
+        "draft": false,
+        "code": "function transform(message, context) {\n  if (!context || typeof context.currentTerm !== 'string' ||\n      !/^[A-Za-z0-9_-]+$/.test(context.currentTerm)) {\n    throw new Error('currentTerm must contain only letters, digits, underscores, or hyphens');\n  }\n  return message;\n}"
+      }
+    },
+    "GQ - Query Data": {
+      "class": "ethosGraphql",
+      "config": {
+        "query": "query GetData {\n  students(limit: 2000, sort: {id: ASC}) {\n    totalCount\n    edges {\n      node {\n        id\n        firstName\n        lastName\n      }\n    }\n  }\n}",
+        "target": "studentsResponse",
+        "ignoreErrors": false,
+        "apiKey": "ethosApiKey"
+      }
+    },
+    "JT - Transform Data": {
+      "class": "JavaScriptTransform",
+      "config": {
+        "pushUndefined": true,
+        "stopOnError": false,
+        "draft": false,
+        "code": "function transform(message, context) {\n  const response = message.payload.studentsResponse;\n  if (!response || response.errors) {\n    throw new Error('Query failed or returned errors');\n  }\n  \n  const students = response.data?.students?.edges || [];\n  message.payload = students.map(edge => ({\n    id: edge.node.id,\n    name: `${edge.node.firstName} ${edge.node.lastName}`\n  }));\n  return message;\n}"
+      }
+    },
+    "SFTP Put": {
+      "class": "sftpPut",
+      "config": {
+        "privateKey": "privateKey",
+        "username": "iam-sis-sftp",
+        "host": "131.104.16.89",
+        "fileName": "/data/example-output.csv",
+        "push": false
+      }
+    }
+  }
+}
