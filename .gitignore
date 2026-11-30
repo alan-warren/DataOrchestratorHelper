@@ -1,2 +1,3 @@
 node_modules/
 coll_api_introspection.json
+api_yaml_downloads/**
