@@ -1,0 +1,24 @@
+# FITTING METADATA
+# Type: ethosGraphql
+# Payload target: payload.colleagueCoursesResponse
+#
+# Fetches all courses with their subject abbreviations and course levels.
+# Used to match ONTCS receiving courses to Colleague course names and levels.
+
+query OntcsColleagueCourses {
+  courses16(limit: {{context.initLimit}}, sort: {id: ASC}) {
+    totalCount
+    edges {
+      node {
+        id
+        number
+        subject6 {
+          abbreviation
+        }
+        courseLevels6 {
+          code
+        }
+      }
+    }
+  }
+}

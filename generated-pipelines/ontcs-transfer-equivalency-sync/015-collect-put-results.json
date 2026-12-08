@@ -1,0 +1,17 @@
+/*
+  FITTING METADATA
+  Type: reducer
+  Payload target: payload.putResults (array of PUT response objects)
+  
+  Collects all PUT results from the forEach loop into a single array.
+  Each entry contains the response from one PUT operation.
+*/
+
+{
+  "Collect PUT Results": {
+    "class": "reducer",
+    "config": {
+      "accumulator": "payload.putResults"
+    }
+  }
+}

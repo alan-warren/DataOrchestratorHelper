@@ -1,0 +1,270 @@
+{
+  "name": "ontcs-transfer-equivalency-sync",
+  "description": "Loads ONTCS incoming transfer equivalencies into Colleague transfer-equivalencies (full or partial)",
+  "parameters": [
+    {
+      "name": "ethosApiKey",
+      "type": "string",
+      "required": true,
+      "sensitive": true
+    },
+    {
+      "name": "syncMode",
+      "type": "string",
+      "default": "partial",
+      "description": "full = all ONTCS equivalencies; partial = publishDate within lookbackHours"
+    },
+    {
+      "name": "ontcsInstitutionId",
+      "type": "string",
+      "required": true,
+      "description": "ONTCS receiving institution ID (e.g. 10221)"
+    },
+    {
+      "name": "ontcsBaseUrl",
+      "type": "string",
+      "default": "https://tcs-api-sandbox.ontransfer.ca/tcs/system/v2"
+    },
+    {
+      "name": "initLimit",
+      "type": "number",
+      "default": 0,
+      "description": "Must be 0 for integration runs; positive values are for interactive testing only"
+    },
+    {
+      "name": "lookbackHours",
+      "type": "number",
+      "default": 48
+    },
+    {
+      "name": "partialAsOf",
+      "type": "string",
+      "default": "",
+      "description": "Optional ISO date-time to evaluate the partial window as of; blank = now"
+    },
+    {
+      "name": "timeZone",
+      "type": "string",
+      "default": "America/Toronto"
+    },
+    {
+      "name": "institutionSystemCodeName",
+      "type": "string",
+      "required": true,
+      "description": "educational-institutions systemCodes.name holding the ONTCS institution code"
+    },
+    {
+      "name": "tcsInstitutionKey",
+      "type": "string",
+      "default": "code",
+      "description": "code = match sndrInstitutionCode (e.g. CARL); id = match sndrInstitutionId"
+    },
+    {
+      "name": "academicLevelCode",
+      "type": "string",
+      "default": "UG"
+    },
+    {
+      "name": "defaultStatusCode",
+      "type": "string",
+      "default": "NE"
+    },
+    {
+      "name": "creditCategoryId",
+      "type": "string",
+      "default": ""
+    },
+    {
+      "name": "gradeSchemeCode",
+      "type": "string",
+      "default": ""
+    },
+    {
+      "name": "minimumGradeCode",
+      "type": "string",
+      "default": ""
+    },
+    {
+      "name": "courseNameDelimiter",
+      "type": "string",
+      "default": "*"
+    },
+    {
+      "name": "dryRun",
+      "type": "string",
+      "default": "true"
+    },
+    {
+      "name": "allowLimitedWrites",
+      "type": "string",
+      "default": "false"
+    }
+  ],
+  "pipeline": [
+    "JT - Validate Inputs",
+    "Retrieve ONTCS Incoming Equivalencies",
+    "JT - Filter and Stage Equivalencies",
+    "GQ - Colleague Institutions",
+    "GQ - Colleague Courses",
+    "Get Existing Transfer Equivalencies",
+    "JT - Build Write Plan",
+    "For Each POST Item",
+    "Post Transfer Equivalency",
+    "Collect POST Results",
+    "JT - Start PUT Phase",
+    "For Each PUT Item",
+    "JT - Set PUT Id",
+    "Put Transfer Equivalency",
+    "Collect PUT Results",
+    "JT - Summarize Sync"
+  ],
+  "segments": {
+    "JT - Validate Inputs": {
+      "class": "JavaScriptTransform",
+      "config": {
+        "pushUndefined": true,
+        "stopOnError": false,
+        "draft": false,
+        "code": "function transform(message, context) {\r\n  if (!context) {\r\n    throw new Error('Pipeline context is missing');\r\n  }\r\n\r\n  function setContext(key, value) {\r\n    if (typeof context.set === 'function') {\r\n      context.set(key, value);\r\n    } else {\r\n      context[key] = value;\r\n    }\r\n  }\r\n\r\n  function flag(name, defaultValue) {\r\n    const value = context[name];\r\n    if (value === undefined || value === null || value === '') return defaultValue;\r\n    if (value === true || value === 'true') return true;\r\n    if (value === false || value === 'false') return false;\r\n    throw new Error(name + ' must be true or false');\r\n  }\r\n\r\n  function optionalCode(name, pattern) {\r\n    const value = context[name];\r\n    if (value === undefined || value === null || value === '') return '';\r\n    if (typeof value !== 'string' || !pattern.test(value)) {\r\n      throw new Error(name + ' has an invalid format');\r\n    }\r\n    return value;\r\n  }\r\n\r\n  function requiredCode(name, pattern) {\r\n    const value = optionalCode(name, pattern);\r\n    if (!value) throw new Error(name + ' is required');\r\n    return value;\r\n  }\r\n\r\n  const syncMode = context.syncMode;\r\n  if (syncMode !== 'full' && syncMode !== 'partial') {\r\n    throw new Error('syncMode must be \"full\" or \"partial\"');\r\n  }\r\n\r\n  // These values are interpolated into fitting templates, so allow only safe characters.\r\n  const limit = context.initLimit;\r\n  if ((typeof limit !== 'number' && typeof limit !== 'string') ||\r\n      !/^(0|[1-9][0-9]*)$/.test(String(limit)) ||\r\n      Number(limit) > 2147483647) {\r\n    throw new Error('initLimit must be a non-negative GraphQL integer');\r\n  }\r\n  if (!/^[1-9][0-9]{0,9}$/.test(String(context.ontcsInstitutionId))) {\r\n    throw new Error('ontcsInstitutionId must be a positive integer');\r\n  }\r\n  if (typeof context.ontcsBaseUrl !== 'string' ||\r\n      !/^https:\\/\\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\\/[A-Za-z0-9._~-]+)*$/.test(context.ontcsBaseUrl)) {\r\n    throw new Error('ontcsBaseUrl must be an https URL without a trailing slash, query, or special characters');\r\n  }\r\n  const institutionSystemCodeName = requiredCode('institutionSystemCodeName', /^[A-Za-z0-9 ._-]{1,40}$/);\r\n  if (institutionSystemCodeName.trim() !== institutionSystemCodeName) {\r\n    throw new Error('institutionSystemCodeName must not have leading or trailing spaces');\r\n  }\r\n\r\n  const tcsInstitutionKey = context.tcsInstitutionKey == null || context.tcsInstitutionKey === ''\r\n    ? 'code'\r\n    : context.tcsInstitutionKey;\r\n  if (tcsInstitutionKey !== 'code' && tcsInstitutionKey !== 'id') {\r\n    throw new Error('tcsInstitutionKey must be \"code\" or \"id\"');\r\n  }\r\n\r\n  const lookback = context.lookbackHours == null || context.lookbackHours === ''\r\n    ? 48\r\n    : context.lookbackHours;\r\n  if (!/^[1-9][0-9]{0,3}$/.test(String(lookback)) || Number(lookback) > 8760) {\r\n    throw new Error('lookbackHours must be an integer from 1 to 8760');\r\n  }\r\n\r\n  let asOf = new Date();\r\n  if (context.partialAsOf != null && context.partialAsOf !== '') {\r\n    asOf = new Date(String(context.partialAsOf));\r\n    if (!/^\\d{4}-\\d{2}-\\d{2}T/.test(String(context.partialAsOf)) || isNaN(asOf.getTime())) {\r\n      throw new Error('partialAsOf must be an ISO 8601 date-time');\r\n    }\r\n  }\r\n\r\n  const timeZone = context.timeZone == null || context.timeZone === ''\r\n    ? 'America/Toronto'\r\n    : context.timeZone;\r\n  if (typeof timeZone !== 'string' || !/^[A-Za-z_]+(\\/[A-Za-z0-9_+-]+)*$/.test(timeZone)) {\r\n    throw new Error('timeZone must be an IANA time zone name');\r\n  }\r\n\r\n  const creditCategoryId = optionalCode('creditCategoryId',\r\n    /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);\r\n  const delimiter = context.courseNameDelimiter == null || context.courseNameDelimiter === ''\r\n    ? '*'\r\n    : context.courseNameDelimiter;\r\n  if (!/^[*_. -]$/.test(delimiter)) {\r\n    throw new Error('courseNameDelimiter must be one of * - _ . or space');\r\n  }\r\n\r\n  const dryRun = flag('dryRun', true);\r\n  const allowLimitedWrites = flag('allowLimitedWrites', false);\r\n  if (!dryRun && Number(limit) > 0 && !allowLimitedWrites) {\r\n    throw new Error('Writes with a positive initLimit can miss existing Colleague equivalencies ' +\r\n      'and create duplicates; use initLimit 0, dryRun true, or allowLimitedWrites true');\r\n  }\r\n\r\n  setContext('syncConfig', {\r\n    syncMode,\r\n    initLimit: Number(limit),\r\n    ontcsInstitutionId: String(context.ontcsInstitutionId),\r\n    institutionSystemCodeName,\r\n    tcsInstitutionKey,\r\n    lookbackHours: Number(lookback),\r\n    asOf: asOf.toISOString(),\r\n    timeZone,\r\n    academicLevelCode: requiredCode('academicLevelCode', /^[A-Za-z0-9]{1,5}$/),\r\n    defaultStatusCode: requiredCode('defaultStatusCode', /^[A-Za-z0-9]{1,2}$/),\r\n    creditCategoryId,\r\n    gradeSchemeCode: optionalCode('gradeSchemeCode', /^[A-Za-z0-9]{1,5}$/),\r\n    minimumGradeCode: optionalCode('minimumGradeCode', /^[A-Za-z0-9+-]{1,10}$/),\r\n    courseNameDelimiter: delimiter,\r\n    dryRun,\r\n    allowLimitedWrites\r\n  });\r\n  return message;\r\n}\r\n"
+      }
+    },
+    "Retrieve ONTCS Incoming Equivalencies": {
+      "class": "http-fitting",
+      "description": "Retrieve all ONTCS equivalencies where ontcsInstitutionId is the receiving institution",
+      "config": {
+        "method": "GET",
+        "uri": "{{context.ontcsBaseUrl}}/equivalency/SearchTo?rcvrInstitutionID={{context.ontcsInstitutionId}}",
+        "target": "ontcsEquivalencies",
+        "cache": false,
+        "stream": false,
+        "binary": false,
+        "ignoreErrors": false
+      }
+    },
+    "JT - Filter and Stage Equivalencies": {
+      "class": "JavaScriptTransform",
+      "config": {
+        "pushUndefined": true,
+        "stopOnError": false,
+        "draft": false,
+        "code": "function transform(message, context) {\r\n  const config = context && context.syncConfig;\r\n  if (!config) {\r\n    throw new Error('syncConfig is missing; run 001-validate-inputs first');\r\n  }\r\n\r\n  function setContext(key, value) {\r\n    if (typeof context.set === 'function') {\r\n      context.set(key, value);\r\n    } else {\r\n      context[key] = value;\r\n    }\r\n  }\r\n\r\n  const MAX_ISSUES = 500;\r\n  const report = {\r\n    syncMode: config.syncMode,\r\n    dryRun: config.dryRun,\r\n    initLimit: config.initLimit,\r\n    counts: {},\r\n    issueCounts: {},\r\n    issues: [],\r\n    issuesTruncated: false\r\n  };\r\n  function issue(reason, tcsId, detail) {\r\n    report.issueCounts[reason] = (report.issueCounts[reason] || 0) + 1;\r\n    if (report.issues.length < MAX_ISSUES) {\r\n      report.issues.push({ stage: 'ontcs', reason, tcsId: tcsId == null ? null : tcsId, detail: detail || '' });\r\n    } else {\r\n      report.issuesTruncated = true;\r\n    }\r\n  }\r\n\r\n  let rows = message.payload && message.payload.ontcsEquivalencies;\r\n  if (typeof rows === 'string') {\r\n    try {\r\n      rows = JSON.parse(rows);\r\n    } catch (e) {\r\n      throw new Error('ONTCS response is not valid JSON');\r\n    }\r\n  }\r\n  if (!Array.isArray(rows)) {\r\n    throw new Error('ONTCS response is missing or is not an array of equivalencies');\r\n  }\r\n\r\n  function datePartsIn(date, timeZone) {\r\n    const parts = new Intl.DateTimeFormat('en-CA', {\r\n      timeZone, year: 'numeric', month: '2-digit', day: '2-digit'\r\n    }).formatToParts(date);\r\n    const get = (type) => parts.find((p) => p.type === type).value;\r\n    return get('year') + get('month') + get('day');\r\n  }\r\n\r\n  let cutoff = null;\r\n  let windowTimeZone = config.timeZone;\r\n  if (config.syncMode === 'partial') {\r\n    // publishDate has day precision, so include the whole calendar day containing (asOf - lookback).\r\n    const start = new Date(new Date(config.asOf).getTime() - config.lookbackHours * 3600000);\r\n    try {\r\n      cutoff = datePartsIn(start, config.timeZone);\r\n    } catch (e) {\r\n      windowTimeZone = 'UTC';\r\n      cutoff = start.toISOString().slice(0, 10).replace(/-/g, '');\r\n    }\r\n  }\r\n\r\n  const isoDate = /^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$/;\r\n  // Sending institutions use codes such as AP/ADMS or 8-letter subjects; these values are\r\n  // never interpolated into templates. Receiving courses must match home-institution codes.\r\n  const patterns = {\r\n    sending: { subject: /^[A-Za-z0-9&\\/ .-]{1,12}$/, number: /^[A-Za-z0-9.\\/-]{1,10}$/ },\r\n    receiving: { subject: /^[A-Za-z0-9]{1,7}$/, number: /^[A-Za-z0-9]{1,7}$/ }\r\n  };\r\n\r\n  function course(raw, tcsId, side) {\r\n    if (!raw || !patterns[side].subject.test(String(raw.subjectCode || '')) ||\r\n        !patterns[side].number.test(String(raw.courseNumber || ''))) {\r\n      issue(side + 'CourseInvalid', tcsId, raw && raw.presentation);\r\n      return null;\r\n    }\r\n    const credit = raw.courseCreditValue;\r\n    if (credit != null && (typeof credit !== 'number' || !isFinite(credit) || credit < 0)) {\r\n      issue(side + 'CreditInvalid', tcsId, raw.presentation);\r\n      return null;\r\n    }\r\n    return {\r\n      subjectCode: String(raw.subjectCode).toUpperCase(),\r\n      courseNumber: String(raw.courseNumber).toUpperCase(),\r\n      title: typeof raw.courseTitle === 'string' ? raw.courseTitle.trim() : '',\r\n      credit: credit == null ? null : credit,\r\n      presentation: raw.presentation || ''\r\n    };\r\n  }\r\n\r\n  let outsideWindow = 0;\r\n  const seen = new Set();\r\n  const staged = [];\r\n  for (const row of rows) {\r\n    const tcsId = row && row.id;\r\n    if (!row || !Number.isInteger(tcsId) || tcsId <= 0) {\r\n      issue('tcsIdInvalid', null, row && row.detail);\r\n      continue;\r\n    }\r\n    if (seen.has(tcsId)) {\r\n      issue('tcsIdDuplicate', tcsId, row.detail);\r\n      continue;\r\n    }\r\n    seen.add(tcsId);\r\n\r\n    if (config.syncMode === 'partial') {\r\n      const publishDate = String(row.publishDate == null ? '' : row.publishDate);\r\n      if (!/^\\d{8}$/.test(publishDate)) {\r\n        issue('publishDateInvalid', tcsId, publishDate);\r\n        continue;\r\n      }\r\n      if (publishDate < cutoff) {\r\n        outsideWindow++;\r\n        continue;\r\n      }\r\n    }\r\n    if (String(row.rcvrInstitutionId) !== config.ontcsInstitutionId) {\r\n      issue('receivingInstitutionMismatch', tcsId, String(row.rcvrInstitutionId));\r\n      continue;\r\n    }\r\n    if (!Number.isInteger(row.sndrInstitutionId) ||\r\n        !/^[A-Za-z0-9_-]{1,20}$/.test(String(row.sndrInstitutionCode || ''))) {\r\n      issue('sendingInstitutionInvalid', tcsId, row.sndrInstitutionName);\r\n      continue;\r\n    }\r\n    if (!isoDate.test(String(row.startDate || ''))) {\r\n      issue('startDateInvalid', tcsId, String(row.startDate));\r\n      continue;\r\n    }\r\n    if (row.endDate != null && row.endDate !== '' && !isoDate.test(String(row.endDate))) {\r\n      issue('endDateInvalid', tcsId, String(row.endDate));\r\n      continue;\r\n    }\r\n    if (!Array.isArray(row.sndrCourses) || !row.sndrCourses.length ||\r\n        !Array.isArray(row.rcvrCourses) || !row.rcvrCourses.length) {\r\n      issue('coursesMissing', tcsId, row.detail);\r\n      continue;\r\n    }\r\n    const sndrCourses = row.sndrCourses.map((c) => course(c, tcsId, 'sending'));\r\n    const rcvrCourses = row.rcvrCourses.map((c) => course(c, tcsId, 'receiving'));\r\n    if (sndrCourses.includes(null) || rcvrCourses.includes(null)) {\r\n      continue;\r\n    }\r\n\r\n    staged.push({\r\n      tcsId,\r\n      publishDate: row.publishDate == null ? null : String(row.publishDate),\r\n      startDate: row.startDate,\r\n      endDate: row.endDate || null,\r\n      sndrInstitutionId: row.sndrInstitutionId,\r\n      sndrInstitutionCode: String(row.sndrInstitutionCode).toUpperCase(),\r\n      sndrInstitutionName: row.sndrInstitutionName || '',\r\n      detail: row.detail || '',\r\n      sndrCourses,\r\n      rcvrCourses\r\n    });\r\n  }\r\n\r\n  staged.sort((a, b) => a.tcsId - b.tcsId);\r\n  const selected = config.initLimit > 0 ? staged.slice(0, config.initLimit) : staged;\r\n\r\n  report.counts.ontcsReturned = rows.length;\r\n  report.counts.ontcsOutsidePartialWindow = outsideWindow;\r\n  report.counts.ontcsValid = staged.length;\r\n  report.counts.ontcsSelected = selected.length;\r\n  report.counts.ontcsExcludedByLimit = staged.length - selected.length;\r\n  report.partialWindow = config.syncMode === 'partial'\r\n    ? { asOf: config.asOf, lookbackHours: config.lookbackHours, publishDateOnOrAfter: cutoff, timeZone: windowTimeZone }\r\n    : null;\r\n\r\n  setContext('stagedEquivalencies', selected);\r\n  // Full mode uses every returned ID, including rows skipped above, to avoid false orphan reports.\r\n  setContext('ontcsReturnedIds', config.syncMode === 'full'\r\n    ? rows.filter((r) => r && Number.isInteger(r.id)).map((r) => r.id)\r\n    : null);\r\n  setContext('syncReport', report);\r\n  // Drop the large raw ONTCS response so later fittings do not carry it.\r\n  message.payload = { ontcsCounts: report.counts, partialWindow: report.partialWindow };\r\n  return message;\r\n}\r\n"
+      }
+    },
+    "GQ - Colleague Institutions": {
+      "class": "ethosGraphql",
+      "config": {
+        "query": "query OntcsColleagueInstitutions {\r\n  educationalInstitutions6(\r\n    limit: {{context.initLimit}}\r\n    sort: {id: ASC}\r\n    filter: {\r\n      systemCodes: [{ name: { EQ: \"{{context.institutionSystemCodeName}}\" } }]\r\n    }\r\n  ) {\r\n    totalCount\r\n    edges {\r\n      node {\r\n        id\r\n        title\r\n        credentials {\r\n          type\r\n          value\r\n        }\r\n        systemCodes {\r\n          name\r\n          value\r\n        }\r\n      }\r\n    }\r\n  }\r\n}\r\n",
+        "target": "colleagueInstitutionsResponse",
+        "ignoreErrors": false,
+        "apiKey": "ethosApiKey"
+      }
+    },
+    "GQ - Colleague Courses": {
+      "class": "ethosGraphql",
+      "config": {
+        "query": "query OntcsColleagueCourses {\r\n  courses16(limit: {{context.initLimit}}, sort: {id: ASC}) {\r\n    totalCount\r\n    edges {\r\n      node {\r\n        id\r\n        number\r\n        subject6 {\r\n          abbreviation\r\n        }\r\n        courseLevels6 {\r\n          code\r\n        }\r\n      }\r\n    }\r\n  }\r\n}\r\n",
+        "target": "colleagueCoursesResponse",
+        "ignoreErrors": false,
+        "apiKey": "ethosApiKey"
+      }
+    },
+    "Get Existing Transfer Equivalencies": {
+      "class": "ethosProxyGetFilter",
+      "config": {
+        "resource": "transfer-equivalencies",
+        "filter": "?limit={{context.initLimit}}",
+        "payloadTargetPath": "existingEquivalencies",
+        "acceptVersions": [
+          "1"
+        ],
+        "cache": false,
+        "queryByPost": false,
+        "ignoreErrors": false,
+        "apiKey": "ethosApiKey"
+      }
+    },
+    "JT - Build Write Plan": {
+      "class": "JavaScriptTransform",
+      "config": {
+        "pushUndefined": true,
+        "stopOnError": false,
+        "draft": false,
+        "code": "function transform(message, context) {\r\n  const config = context && context.syncConfig;\r\n  const staged = context && context.stagedEquivalencies;\r\n  const report = context && context.syncReport;\r\n  if (!config || !Array.isArray(staged) || !report) {\r\n    throw new Error('Staged ONTCS data is missing; run 001 and 003 first');\r\n  }\r\n\r\n  function setContext(key, value) {\r\n    if (typeof context.set === 'function') {\r\n      context.set(key, value);\r\n    } else {\r\n      context[key] = value;\r\n    }\r\n  }\r\n\r\n  const MAX_ISSUES = 500;\r\n  function issue(stage, reason, tcsId, detail) {\r\n    report.issueCounts[reason] = (report.issueCounts[reason] || 0) + 1;\r\n    if (report.issues.length < MAX_ISSUES) {\r\n      report.issues.push({ stage, reason, tcsId: tcsId == null ? null : tcsId, detail: detail || '' });\r\n    } else {\r\n      report.issuesTruncated = true;\r\n    }\r\n  }\r\n\r\n  const payload = message.payload || {};\r\n\r\n  function connection(responseKey, rootName) {\r\n    const response = payload[responseKey];\r\n    if (!response || (response.errors != null &&\r\n        (!Array.isArray(response.errors) || response.errors.length))) {\r\n      throw new Error(rootName + ' GraphQL response is missing or contains errors');\r\n    }\r\n    const root = response.data && response.data[rootName];\r\n    if (!root || !Array.isArray(root.edges) ||\r\n        (root.totalCount != null && !Number.isInteger(root.totalCount))) {\r\n      throw new Error(rootName + ' response has invalid edges or totalCount');\r\n    }\r\n    const total = root.totalCount == null ? null : root.totalCount;\r\n    report.counts[rootName] = {\r\n      returned: root.edges.length,\r\n      total,\r\n      initLimit: config.initLimit,\r\n      countMatchesTotal: total == null ? null : root.edges.length === total\r\n    };\r\n    return root.edges.map((edge) => edge && edge.node).filter(Boolean);\r\n  }\r\n\r\n  // --- Colleague institutions keyed by the configured system code ---\r\n  const institutionsByKey = new Map();\r\n  for (const node of connection('colleagueInstitutionsResponse', 'educationalInstitutions6')) {\r\n    if (!node.id) continue;\r\n    const credential = (node.credentials || [])\r\n      .find((c) => c && c.type === 'colleaguePersonId' && c.value);\r\n    for (const code of node.systemCodes || []) {\r\n      if (!code || code.name !== config.institutionSystemCodeName || !code.value) continue;\r\n      const key = String(code.value).trim().toUpperCase();\r\n      const list = institutionsByKey.get(key) || [];\r\n      if (!list.some((i) => i.id === node.id)) {\r\n        list.push({ id: node.id, colleagueId: credential ? String(credential.value) : '', title: node.title || '' });\r\n      }\r\n      institutionsByKey.set(key, list);\r\n    }\r\n  }\r\n\r\n  // --- Colleague courses keyed by SUBJ<delimiter>NUMBER ---\r\n  const delimiter = config.courseNameDelimiter;\r\n  const coursesByName = new Map();\r\n  for (const node of connection('colleagueCoursesResponse', 'courses16')) {\r\n    const subject = node.subject6 && node.subject6.abbreviation;\r\n    if (!node.id || !subject || !node.number) continue;\r\n    const name = (subject + delimiter + node.number).toUpperCase();\r\n    const level = (node.courseLevels6 || []).find((l) => l && l.code);\r\n    const list = coursesByName.get(name) || [];\r\n    list.push({ id: node.id, levelCode: level ? level.code : '' });\r\n    coursesByName.set(name, list);\r\n  }\r\n\r\n  // --- Existing Colleague transfer equivalencies ---\r\n  let existing = payload.existingEquivalencies;\r\n  if (typeof existing === 'string') {\r\n    try {\r\n      existing = JSON.parse(existing);\r\n    } catch (e) {\r\n      throw new Error('transfer-equivalencies response is not valid JSON');\r\n    }\r\n  }\r\n  if (!Array.isArray(existing)) {\r\n    throw new Error('transfer-equivalencies response is missing or is not an array');\r\n  }\r\n  report.counts.existingEquivalenciesReturned = existing.length;\r\n\r\n  const TAG = /^TCS:(\\d+)$/;\r\n  function tagOf(record) {\r\n    for (const comment of record.comments || []) {\r\n      const match = TAG.exec(String(comment).trim());\r\n      if (match) return Number(match[1]);\r\n    }\r\n    return null;\r\n  }\r\n  function names(list, field) {\r\n    return (list || []).map((x) => String((x && x[field]) || '').toUpperCase()).sort().join(',');\r\n  }\r\n  function naturalKey(institutionId, external, equivalent) {\r\n    return [institutionId || '', names(external, 'name'), names(equivalent, 'courseName')].join('|');\r\n  }\r\n\r\n  const byTag = new Map();\r\n  const byNaturalKey = new Map();\r\n  let untaggedExisting = 0;\r\n  for (const record of existing) {\r\n    if (!record || !record.id) continue;\r\n    const tcsId = tagOf(record);\r\n    const index = tcsId == null ? byNaturalKey : byTag;\r\n    const key = tcsId == null\r\n      ? naturalKey(record.educationalInstitutionId, record.externalCourses, record.equivalentCourses)\r\n      : tcsId;\r\n    if (tcsId == null) untaggedExisting++;\r\n    const list = index.get(key) || [];\r\n    list.push(record);\r\n    index.set(key, list);\r\n  }\r\n\r\n  // --- Body construction ---\r\n  function truncate(value, max, tcsId, reason) {\r\n    const text = String(value || '').trim();\r\n    if (text.length <= max) return text;\r\n    issue('mapping', reason, tcsId, text);\r\n    return text.slice(0, max).trim();\r\n  }\r\n  function stripMetadata(value) {\r\n    if (Array.isArray(value)) return value.map(stripMetadata);\r\n    if (value && typeof value === 'object') {\r\n      const copy = {};\r\n      for (const key of Object.keys(value)) {\r\n        if (key !== 'metadata') copy[key] = stripMetadata(value[key]);\r\n      }\r\n      return copy;\r\n    }\r\n    return value;\r\n  }\r\n  function withIds(items, previous, field) {\r\n    const ids = new Map((previous || [])\r\n      .filter((p) => p && p.id && p[field])\r\n      .map((p) => [String(p[field]).toUpperCase(), p.id]));\r\n    return items.map((item) => {\r\n      const id = ids.get(String(item[field]).toUpperCase());\r\n      return id ? Object.assign({ id }, item) : item;\r\n    });\r\n  }\r\n  function projection(body) {\r\n    const num = (v) => (v == null || v === '' ? null : Number(v));\r\n    return JSON.stringify({\r\n      institution: body.educationalInstitutionId || '',\r\n      title: body.title || '',\r\n      startDate: body.startDate || null,\r\n      endDate: body.endDate || null,\r\n      external: (body.externalCourses || [])\r\n        .map((c) => [String(c.name || '').toUpperCase(), c.title || '', num(c.credit)]).sort(),\r\n      equivalent: (body.equivalentCourses || [])\r\n        .map((c) => [String(c.courseName || '').toUpperCase(), c.courseLevelCode || '', num(c.credit)]).sort(),\r\n      tag: tagOf(body)\r\n    });\r\n  }\r\n\r\n  const institutionReport = {};\r\n  const claimed = new Set();\r\n  const postItems = [];\r\n  const putItems = [];\r\n  let unchanged = 0;\r\n\r\n  for (const row of staged) {\r\n    const key = config.tcsInstitutionKey === 'code' ? row.sndrInstitutionCode : String(row.sndrInstitutionId);\r\n    const instStats = institutionReport[key] ||\r\n      (institutionReport[key] = { tcsName: row.sndrInstitutionName, rows: 0, colleagueId: null, status: '' });\r\n    instStats.rows++;\r\n\r\n    const candidates = institutionsByKey.get(key) || [];\r\n    if (candidates.length !== 1 || !candidates[0].colleagueId) {\r\n      instStats.status = !candidates.length ? 'notMapped'\r\n        : candidates.length > 1 ? 'ambiguous' : 'colleagueIdMissing';\r\n      issue('institution', 'institution' + instStats.status.charAt(0).toUpperCase() + instStats.status.slice(1),\r\n        row.tcsId, key + ' ' + row.sndrInstitutionName);\r\n      continue;\r\n    }\r\n    const institution = candidates[0];\r\n    instStats.status = 'mapped';\r\n    instStats.colleagueId = institution.colleagueId;\r\n\r\n    let invalid = false;\r\n    const equivalentCourses = row.rcvrCourses.map((c) => {\r\n      const name = c.subjectCode + delimiter + c.courseNumber;\r\n      const matches = coursesByName.get(name.toUpperCase()) || [];\r\n      if (matches.length !== 1) {\r\n        issue('course', matches.length ? 'courseAmbiguous' : 'courseNotFound', row.tcsId, name);\r\n        invalid = true;\r\n        return null;\r\n      }\r\n      const item = { courseName: name };\r\n      if (matches[0].levelCode) item.courseLevelCode = matches[0].levelCode;\r\n      if (c.credit != null) item.credit = c.credit;\r\n      return item;\r\n    });\r\n    const externalCourses = row.sndrCourses.map((c) => {\r\n      const name = c.subjectCode + delimiter + c.courseNumber;\r\n      if (name.length > 15) {\r\n        issue('mapping', 'externalCourseNameTooLong', row.tcsId, name);\r\n        invalid = true;\r\n      }\r\n      const item = { name, title: truncate(c.title, 30, row.tcsId, 'externalTitleTruncated') };\r\n      if (c.credit != null) item.credit = c.credit;\r\n      return item;\r\n    });\r\n    if (invalid) continue;\r\n\r\n    const managed = {\r\n      educationalInstitution: { id: institution.id },\r\n      educationalInstitutionId: institution.colleagueId,\r\n      // Already truncated and reported as externalTitleTruncated.\r\n      title: externalCourses[0].title || externalCourses[0].name,\r\n      startDate: row.startDate,\r\n      externalCourses,\r\n      equivalentCourses\r\n    };\r\n    if (row.endDate) managed.endDate = row.endDate;\r\n    const tag = 'TCS:' + row.tcsId;\r\n\r\n    let match = null;\r\n    const tagged = byTag.get(row.tcsId) || [];\r\n    if (tagged.length > 1) {\r\n      issue('match', 'existingTagDuplicate', row.tcsId, tagged.map((r) => r.id).join(','));\r\n      continue;\r\n    } else if (tagged.length === 1) {\r\n      match = tagged[0];\r\n    } else {\r\n      const natural = (byNaturalKey.get(naturalKey(institution.colleagueId, externalCourses, equivalentCourses)) || [])\r\n        .filter((r) => !claimed.has(r.id));\r\n      if (natural.length > 1) {\r\n        issue('match', 'naturalKeyAmbiguous', row.tcsId, natural.map((r) => r.id).join(','));\r\n        continue;\r\n      }\r\n      match = natural[0] || null;\r\n    }\r\n\r\n    if (!match) {\r\n      const body = Object.assign({ id: '00000000-0000-0000-0000-000000000000' }, managed, {\r\n        academicLevelCode: config.academicLevelCode,\r\n        defaultStatusCode: config.defaultStatusCode,\r\n        comments: [tag]\r\n      });\r\n      if (config.creditCategoryId) body.creditCategory = { id: config.creditCategoryId };\r\n      if (config.gradeSchemeCode || config.minimumGradeCode) {\r\n        body.transferGradeRequirement = {};\r\n        if (config.gradeSchemeCode) body.transferGradeRequirement.gradeSchemeCode = config.gradeSchemeCode;\r\n        if (config.minimumGradeCode) body.transferGradeRequirement.minimumGradeCode = config.minimumGradeCode;\r\n      }\r\n      postItems.push(body);\r\n      continue;\r\n    }\r\n\r\n    claimed.add(match.id);\r\n    // Preserve locally maintained fields; only ONTCS-managed fields and the TCS tag are replaced.\r\n    const body = stripMetadata(match);\r\n    delete body.creditCategoryCode;\r\n    delete body.endDate;\r\n    Object.assign(body, managed);\r\n    body.id = match.id;\r\n    body.externalCourses = withIds(externalCourses, match.externalCourses, 'name');\r\n    body.equivalentCourses = withIds(equivalentCourses, match.equivalentCourses, 'courseName');\r\n    body.comments = (match.comments || []).filter((c) => !TAG.test(String(c).trim())).concat([tag]);\r\n    if (!body.academicLevelCode) body.academicLevelCode = config.academicLevelCode;\r\n    if (!body.defaultStatusCode) body.defaultStatusCode = config.defaultStatusCode;\r\n    if (!body.creditCategory && config.creditCategoryId) body.creditCategory = { id: config.creditCategoryId };\r\n\r\n    if (projection(body) === projection(match)) {\r\n      unchanged++;\r\n    } else {\r\n      putItems.push(body);\r\n    }\r\n  }\r\n\r\n  let orphans = null;\r\n  if (config.syncMode === 'full') {\r\n    if (config.initLimit > 0) {\r\n      report.orphanCheck = 'skipped because initLimit is positive';\r\n    } else {\r\n      const returned = new Set(context.ontcsReturnedIds || []);\r\n      orphans = [];\r\n      for (const [tcsId, records] of byTag) {\r\n        if (!returned.has(tcsId)) {\r\n          for (const record of records) orphans.push({ id: record.id, tcsId });\r\n        }\r\n      }\r\n      for (const orphan of orphans) {\r\n        issue('orphan', 'colleagueTaggedNotInOntcs', orphan.tcsId, orphan.id);\r\n      }\r\n      report.orphanCheck = 'reported only; no records were deleted';\r\n    }\r\n  }\r\n\r\n  report.counts.untaggedExistingEquivalencies = untaggedExisting;\r\n  report.counts.plannedPosts = postItems.length;\r\n  report.counts.plannedPuts = putItems.length;\r\n  report.counts.unchanged = unchanged;\r\n  report.counts.orphanedTagged = orphans ? orphans.length : null;\r\n  report.institutions = institutionReport;\r\n  report.planSample = { posts: postItems.slice(0, 5), puts: putItems.slice(0, 5) };\r\n\r\n  setContext('syncReport', report);\r\n  setContext('putItems', config.dryRun ? [] : putItems);\r\n  message.payload = {\r\n    postItems: config.dryRun ? [] : postItems,\r\n    syncReport: report\r\n  };\r\n  return message;\r\n}\r\n"
+      }
+    },
+    "For Each POST Item": {
+      "class": "forEach",
+      "config": {
+        "source": "payload.postItems"
+      }
+    },
+    "Post Transfer Equivalency": {
+      "class": "ethosProxyPost",
+      "config": {
+        "resource": "transfer-equivalencies",
+        "contentVersion": "1.0.0",
+        "acceptVersion": "1",
+        "bodyPath": "$",
+        "ignoreErrors": false,
+        "apiKey": "ethosApiKey"
+      }
+    },
+    "Collect POST Results": {
+      "class": "reducer",
+      "config": {
+        "accumulator": "payload.postResults"
+      }
+    },
+    "JT - Start PUT Phase": {
+      "class": "JavaScriptTransform",
+      "config": {
+        "pushUndefined": true,
+        "stopOnError": false,
+        "draft": false,
+        "code": "function transform(message, context) {\r\n  const report = context && context.syncReport;\r\n  const putItems = context && context.putItems;\r\n  if (!report || !Array.isArray(putItems)) {\r\n    throw new Error('Write plan is missing; run 007-build-write-plan first');\r\n  }\r\n\r\n  const results = message.payload && message.payload.postResults;\r\n  report.counts.postsCompleted = Array.isArray(results) ? results.length : 0;\r\n  if (typeof context.set === 'function') {\r\n    context.set('syncReport', report);\r\n  } else {\r\n    context.syncReport = report;\r\n  }\r\n\r\n  message.payload = { putItems };\r\n  return message;\r\n}\r\n"
+      }
+    },
+    "For Each PUT Item": {
+      "class": "forEach",
+      "config": {
+        "source": "payload.putItems"
+      }
+    },
+    "JT - Set PUT Id": {
+      "class": "JavaScriptTransform",
+      "config": {
+        "pushUndefined": true,
+        "stopOnError": false,
+        "draft": false,
+        "code": "function transform(message, context) {\r\n  const id = message.payload && message.payload.id;\r\n  if (typeof id !== 'string' || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id) ||\r\n      /^0{8}(-0{4}){3}-0{12}$/.test(id)) {\r\n    throw new Error('PUT item is missing a valid transfer-equivalencies GUID');\r\n  }\r\n  if (typeof context.set === 'function') {\r\n    context.set('putEquivalencyId', id);\r\n  } else {\r\n    context.putEquivalencyId = id;\r\n  }\r\n  return message;\r\n}\r\n"
+      }
+    },
+    "Put Transfer Equivalency": {
+      "class": "ethosProxyPut",
+      "config": {
+        "resource": "transfer-equivalencies",
+        "contentVersion": "1.0.0",
+        "acceptVersion": "1",
+        "idFromContext": "$.putEquivalencyId",
+        "ignoreErrors": false,
+        "apiKey": "ethosApiKey",
+        "allowConcurrent": false
+      }
+    },
+    "Collect PUT Results": {
+      "class": "reducer",
+      "config": {
+        "accumulator": "payload.putResults"
+      }
+    },
+    "JT - Summarize Sync": {
+      "class": "JavaScriptTransform",
+      "config": {
+        "pushUndefined": true,
+        "stopOnError": false,
+        "draft": false,
+        "code": "function transform(message, context) {\r\n  const report = context && context.syncReport;\r\n  if (!report) {\r\n    throw new Error('syncReport is missing');\r\n  }\r\n\r\n  const results = message.payload && message.payload.putResults;\r\n  report.counts.putsCompleted = Array.isArray(results) ? results.length : 0;\r\n  report.writesSkippedForDryRun = report.dryRun;\r\n  report.complete = !report.dryRun &&\r\n    report.counts.postsCompleted === report.counts.plannedPosts &&\r\n    report.counts.putsCompleted === report.counts.plannedPuts;\r\n\r\n  message.payload = { syncReport: report };\r\n  return message;\r\n}\r\n"
+      }
+    }
+  }
+}

@@ -1,0 +1,27 @@
+/*
+  FITTING METADATA
+  Type: ethosProxyGetFilter
+  Payload target: payload.existingEquivalencies
+  Resource: transfer-equivalencies (v1)
+  
+  Retrieves all existing transfer-equivalencies records from Colleague
+  for matching against staged ONTCS equivalencies.
+*/
+
+{
+  "Get Existing Transfer Equivalencies": {
+    "class": "ethosProxyGetFilter",
+    "config": {
+      "resource": "transfer-equivalencies",
+      "filter": "?limit={{context.initLimit}}",
+      "payloadTargetPath": "existingEquivalencies",
+      "acceptVersions": [
+        "1"
+      ],
+      "cache": false,
+      "queryByPost": false,
+      "ignoreErrors": false,
+      "apiKey": "ethosApiKey"
+    }
+  }
+}

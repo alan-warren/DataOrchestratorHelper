@@ -1,0 +1,69 @@
+{
+  "name": "put-chosen-name-change",
+  "description": "Updates chosen first name",
+  "parameters": [
+    {
+      "name": "ethosApiKey",
+      "type": "string",
+      "sensitive": true
+    },
+    {
+      "name": "newPreferredFirstName",
+      "type": "string"
+    },
+    {
+      "name": "newPreferredMiddleName",
+      "type": "string"
+    },
+    {
+      "name": "newPreferredLastName",
+      "type": "string"
+    },
+    {
+      "name": "personId",
+      "type": "string"
+    },
+    {
+      "name": "newLegalFirstName",
+      "type": "string"
+    },
+    {
+      "name": "newLegalMiddleName",
+      "type": "string"
+    },
+    {
+      "name": "newLegalLastName",
+      "type": "string"
+    }
+  ],
+  "apiDefinition": {
+    "authType": "ethosToken",
+    "httpVerb": "PUT"
+  },
+  "pipeline": [
+    "JavaScript Transform",
+    "Ethos Proxy Put"
+  ],
+  "segments": {
+    "JavaScript Transform": {
+      "class": "JavaScriptTransform",
+      "config": {
+        "pushUndefined": true,
+        "stopOnError": false,
+        "code": "function transform (message, context) {\n  message.payload = {\n  \"names\": [\n      {\n        \"type\": {\n          \"category\": \"favored\",\n          \"detail\": {\n            \"id\": \"86c9c1fa-7859-4772-902f-e6117cce2f23\"\n          }\n        },\n        \"firstName\": context.newPreferredFirstName,\n        \"middleName\": context.newPreferredMiddleName,\n        \"lastName\": context.newPreferredLastName,\n        \"fullName\": context.newPreferredFirstName + \" \" + context.newPreferredMiddleName + \" \" + context.newPreferredLastName\n      },\n      {\n        \"type\": {\n          \"category\": \"legal\",\n          \"detail\": {\n            \"id\": \"6a48441c-cb5e-4d5d-b063-cf4b682f7ca1\"\n          }\n        },\n        \"firstName\": context.newLegalFirstName,\n        \"middleName\": context.newLegalMiddleName,\n        \"lastName\": context.newLegalLastName,\n        \"fullName\": context.newLegalFirstName + \" \" + context.newLegalMiddleName + \" \" + context.newLegalLastName,\n        \"preference\": \"preferred\"\n      }\n    ],\n  \n    \"id\": context.personId\n}\n  return message;\n}\n"
+      }
+    },
+    "Ethos Proxy Put": {
+      "class": "ethosProxyPut",
+      "config": {
+        "resource": "persons",
+        "contentVersion": "12.6.0",
+        "acceptVersion": "12",
+        "idFromContext": "$.personId",
+        "ignoreErrors": false,
+        "apiKey": "ethosApiKey",
+        "allowConcurrent": false
+      }
+    }
+  }
+}

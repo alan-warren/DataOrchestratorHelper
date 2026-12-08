@@ -1,0 +1,17 @@
+/*
+  FITTING METADATA
+  Type: reducer
+  Payload target: payload.postResults (array of POST response objects)
+  
+  Collects all POST results from the forEach loop into a single array.
+  Each entry contains the response from one POST operation.
+*/
+
+{
+  "Collect POST Results": {
+    "class": "reducer",
+    "config": {
+      "accumulator": "payload.postResults"
+    }
+  }
+}

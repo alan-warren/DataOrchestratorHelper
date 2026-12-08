@@ -111,6 +111,125 @@ class PipelineBuilder {
       ? JSON.stringify(this.pipeline, null, 2)
       : JSON.stringify(this.pipeline);
   }
+
+  /**
+   * Generate a GraphQL fitting file with metadata comments
+   * @param {string} fileName - Output file path
+   * @param {string} query - GraphQL query string
+   * @param {string} target - Payload target path where results are stored
+   * @param {object} metadata - Additional metadata to include in comments
+   */
+  generateGraphQLFile(fileName, query, target, metadata = {}) {
+    const header = this._generateMetadataHeader({
+      type: 'ethosGraphql',
+      target,
+      ...metadata
+    });
+    const content = header + query;
+    fs.writeFileSync(fileName, content, 'utf8');
+    return fileName;
+  }
+
+  /**
+   * Generate a JavaScript transform file with metadata comments
+   * @param {string} fileName - Output file path
+   * @param {string} code - JavaScript code
+   * @param {object} metadata - Metadata about inputs and outputs
+   */
+  generateJavaScriptFile(fileName, code, metadata = {}) {
+    const header = this._generateMetadataHeader({
+      type: 'JavaScriptTransform',
+      ...metadata
+    });
+    const content = header + code;
+    fs.writeFileSync(fileName, content, 'utf8');
+    return fileName;
+  }
+
+  /**
+   * Generate a JSON fitting file with metadata comments
+   * @param {string} fileName - Output file path
+   * @param {object} fitting - JSON fitting configuration
+   * @param {object} metadata - Additional metadata to include
+   */
+  generateJSONFile(fileName, fitting, metadata = {}) {
+    const header = this._generateMetadataComment({
+      type: fitting.class || 'unknown',
+      ...metadata
+    });
+    const content = header + JSON.stringify(fitting, null, 2);
+    fs.writeFileSync(fileName, content, 'utf8');
+    return fileName;
+  }
+
+  /**
+   * Generate metadata header for fitting files
+   * @private
+   */
+  _generateMetadataHeader(metadata) {
+    return this._generateMetadataComment(metadata) + '\n';
+  }
+
+  /**
+   * Generate a metadata comment block
+   * @private
+   */
+  _generateMetadataComment(metadata) {
+    const lines = ['/**', ' * FITTING METADATA'];
+    
+    if (metadata.type) {
+      lines.push(` * Type: ${metadata.type}`);
+    }
+    
+    if (metadata.target) {
+      lines.push(` * Payload target: payload.${metadata.target}`);
+    }
+    
+    if (metadata.payloadTargetPath) {
+      lines.push(` * Payload target: ${metadata.payloadTargetPath}`);
+    }
+    
+    if (metadata.idFromContext) {
+      lines.push(` * ID from context: ${metadata.idFromContext}`);
+    }
+    
+    if (metadata.bodyPath) {
+      lines.push(` * Body path: ${metadata.bodyPath}`);
+    }
+    
+    if (metadata.inputs && Array.isArray(metadata.inputs) && metadata.inputs.length > 0) {
+      lines.push(' *');
+      lines.push(' * Inputs:');
+      metadata.inputs.forEach(input => {
+        if (typeof input === 'string') {
+          lines.push(` *   - ${input}`);
+        } else if (input.name && input.path) {
+          lines.push(` *   - ${input.name}: ${input.path}`);
+        }
+      });
+    }
+    
+    if (metadata.outputs && Array.isArray(metadata.outputs) && metadata.outputs.length > 0) {
+      lines.push(' *');
+      lines.push(' * Outputs:');
+      metadata.outputs.forEach(output => {
+        if (typeof output === 'string') {
+          lines.push(` *   - ${output}`);
+        } else if (output.name && output.path) {
+          lines.push(` *   - ${output.name}: ${output.path}`);
+        }
+      });
+    }
+    
+    if (metadata.description) {
+      lines.push(' *');
+      lines.push(` * ${metadata.description}`);
+    }
+    
+    lines.push(' */');
+    
+    return lines.join('\n');
+  }
 }
 
 /**

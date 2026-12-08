@@ -1,0 +1,23 @@
+/*
+  FITTING METADATA
+  Type: ethosProxyPost
+  Resource: transfer-equivalencies (v1.0.0)
+  Body path: $ (entire payload is the POST body)
+  
+  Creates a new transfer-equivalencies record in Colleague.
+  Runs once per POST item from the forEach loop (008).
+*/
+
+{
+  "Post Transfer Equivalency": {
+    "class": "ethosProxyPost",
+    "config": {
+      "resource": "transfer-equivalencies",
+      "contentVersion": "1.0.0",
+      "acceptVersion": "1",
+      "bodyPath": "$",
+      "ignoreErrors": false,
+      "apiKey": "ethosApiKey"
+    }
+  }
+}

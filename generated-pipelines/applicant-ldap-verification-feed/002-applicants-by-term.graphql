@@ -1,3 +1,13 @@
+# FITTING METADATA
+# Type: dataAccess.graphql
+# Payload target: payload.applicantsByTermResponse
+# Query: ApplicantsByTerm
+# Input: context.currentApplTerm (academic period code), context.initLimit
+#
+# Retrieves admission application records for a specific academic term,
+# including applicant details (DoB, credentials) and address information
+# for LDAP verification feed.
+
 query ApplicantsByTerm {
   admissionApplications16(
     filter: { academicPeriod16: { code: { EQ: "{{context.currentApplTerm}}" } } }

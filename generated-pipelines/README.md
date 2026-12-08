@@ -7,6 +7,24 @@ This directory contains starter pipeline examples that can be:
 3. **Extended** - Add more segments or combine with other approaches
 4. **Referenced** - Study to understand pipeline structure
 
+## Permissions for the starter examples
+
+- **EAPI starter:** Its `admission-applications` v16 GET uses the
+  `ethosApiKey`. The local Colleague EEDM catalog for version 16.2.0 lists
+  MRPR permissions `VIEW.APPLICATIONS` or `UPDATE.APPLICATIONS`; prefer
+  `VIEW.APPLICATIONS` for this read-only call. Authorize the direct Ethos
+  `admission-applications` resource for GET on the application associated with
+  the key. It has no GraphQL fitting.
+- **GraphQL starter:** The bundled query uses `students`, which is not a
+  current local schema root. Replace and validate it before use; the current
+  schema exposes `students16`, but that alone does not validate the starter's
+  selected fields. After choosing a valid query, identify and authorize its
+  root and linked resources for GraphQL in Ethos Integration Management and
+  confirm their GET permissions on MRPR.
+
+Confirm the required MRPR assignments, resource versions, and deployed Ethos
+permissions in the target environment. SFTP credentials are separate.
+
 ## Files
 
 ### example-graphql-starter.json

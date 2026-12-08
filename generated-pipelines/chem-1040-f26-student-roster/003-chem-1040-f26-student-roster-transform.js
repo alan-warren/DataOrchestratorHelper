@@ -1,3 +1,14 @@
+/**
+ * FITTING METADATA
+ * Type: dataConnect.javaScript
+ * Inputs: message.payload.registrationsResponse (from 002-chem-1040-f26-student-roster.graphql)
+ * Outputs: message.payload.students[], message.payload.registrationCounts
+ * 
+ * Transforms GraphQL section registrations into student roster records.
+ * Prioritizes legal/preferred names over favored names, extracts chosen first name,
+ * and surfaces count diagnostics (returned vs total results relative to limit).
+ */
+
 function transform(message, context) {
   const response = message.payload.registrationsResponse;
   if (!response || (response.errors != null &&

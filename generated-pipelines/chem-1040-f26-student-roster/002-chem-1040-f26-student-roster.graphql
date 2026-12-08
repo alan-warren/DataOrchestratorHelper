@@ -1,3 +1,12 @@
+# FITTING METADATA
+# Type: dataAccess.graphql
+# Payload target: payload.chemistryRosterResponse
+# Query: Chem1040F26StudentRoster
+# Input: context.initLimit
+#
+# Retrieves registered students for CHEM 1040 in Fall 2026.
+# Returns student names and section details for roster generation.
+
 query Chem1040F26StudentRoster {
   sectionRegistrations16(
     filter: {

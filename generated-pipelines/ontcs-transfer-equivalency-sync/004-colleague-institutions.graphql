@@ -1,0 +1,32 @@
+# FITTING METADATA
+# Type: ethosGraphql
+# Payload target: payload.colleagueInstitutionsResponse
+#
+# Fetches all educational institutions filtered by the system code name matching the ONTCS institution lookup key.
+# Results include credentials and system codes needed for institution mapping.
+
+query OntcsColleagueInstitutions {
+  educationalInstitutions6(
+    limit: {{context.initLimit}}
+    sort: {id: ASC}
+    filter: {
+      systemCodes: [{ name: { EQ: "{{context.institutionSystemCodeName}}" } }]
+    }
+  ) {
+    totalCount
+    edges {
+      node {
+        id
+        title
+        credentials {
+          type
+          value
+        }
+        systemCodes {
+          name
+          value
+        }
+      }
+    }
+  }
+}

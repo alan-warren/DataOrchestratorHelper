@@ -1,0 +1,17 @@
+/*
+  FITTING METADATA
+  Type: forEach
+  Iterates over: payload.postItems (array of transfer-equivalencies to create)
+  
+  Loops through each POST item from the write plan. Each iteration creates a new
+  message with that item as the payload for the POST fitting to process.
+*/
+
+{
+  "For Each POST Item": {
+    "class": "forEach",
+    "config": {
+      "source": "payload.postItems"
+    }
+  }
+}

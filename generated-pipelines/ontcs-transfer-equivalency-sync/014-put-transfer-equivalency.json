@@ -1,0 +1,25 @@
+/*
+  FITTING METADATA
+  Type: ethosProxyPut
+  Resource: transfer-equivalencies (v1.0.0)
+  ID source: context.putEquivalencyId (set by 013-set-put-id)
+  
+  Updates an existing transfer-equivalencies record in Colleague.
+  Runs once per PUT item from the forEach loop (012).
+  The record ID is retrieved from context by the preceding fitting.
+*/
+
+{
+  "Put Transfer Equivalency": {
+    "class": "ethosProxyPut",
+    "config": {
+      "resource": "transfer-equivalencies",
+      "contentVersion": "1.0.0",
+      "acceptVersion": "1",
+      "idFromContext": "$.putEquivalencyId",
+      "ignoreErrors": false,
+      "apiKey": "ethosApiKey",
+      "allowConcurrent": false
+    }
+  }
+}

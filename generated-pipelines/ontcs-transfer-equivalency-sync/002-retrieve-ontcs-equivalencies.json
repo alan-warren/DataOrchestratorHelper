@@ -1,0 +1,24 @@
+/*
+  FITTING METADATA
+  Type: http-fitting
+  Payload target: payload.ontcsEquivalencies
+  
+  Makes a GET request to ONTCS to retrieve all incoming transfer equivalencies
+  for the specified receiving institution.
+*/
+
+{
+  "Retrieve ONTCS Incoming Equivalencies": {
+    "class": "http-fitting",
+    "description": "Retrieve all ONTCS equivalencies where ontcsInstitutionId is the receiving institution",
+    "config": {
+      "method": "GET",
+      "uri": "{{context.ontcsBaseUrl}}/equivalency/SearchTo?rcvrInstitutionID={{context.ontcsInstitutionId}}",
+      "target": "ontcsEquivalencies",
+      "cache": false,
+      "stream": false,
+      "binary": false,
+      "ignoreErrors": false
+    }
+  }
+}

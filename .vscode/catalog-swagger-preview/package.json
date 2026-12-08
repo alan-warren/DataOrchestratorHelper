@@ -1,0 +1,46 @@
+{
+  "name": "catalog-swagger-preview",
+  "displayName": "Catalog Swagger Preview",
+  "description": "Offline Swagger UI custom editor for local OpenAPI YAML.",
+  "version": "0.1.0",
+  "publisher": "local",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "extensionDependencies": [
+    "arjun.swagger-viewer"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onCustomEditor:catalogSwaggerPreview.editor"
+  ],
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "catalogSwaggerPreview.editor",
+        "displayName": "Catalog Swagger UI",
+        "selector": [
+          { "filenamePattern": "*.yaml" },
+          { "filenamePattern": "*.yml" }
+        ],
+        "priority": "option"
+      }
+    ],
+    "commands": [
+      {
+        "command": "catalogSwaggerPreview.showSource",
+        "title": "Show YAML Source",
+        "icon": "$(go-to-file)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "catalogSwaggerPreview.showSource",
+          "when": "activeCustomEditorId == catalogSwaggerPreview.editor",
+          "group": "navigation"
+        }
+      ]
+    }
+  }
+}

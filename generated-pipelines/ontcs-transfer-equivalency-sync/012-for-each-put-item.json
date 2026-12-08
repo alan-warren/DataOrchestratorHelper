@@ -1,0 +1,17 @@
+/*
+  FITTING METADATA
+  Type: forEach
+  Iterates over: payload.putItems (array of transfer-equivalencies to update)
+  
+  Loops through each PUT item from the write plan. Each iteration creates a new
+  message with that item as the payload for the PUT fitting to process.
+*/
+
+{
+  "For Each PUT Item": {
+    "class": "forEach",
+    "config": {
+      "source": "payload.putItems"
+    }
+  }
+}

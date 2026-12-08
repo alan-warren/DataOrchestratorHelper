@@ -33,6 +33,34 @@ npm test
 
 The workspace instructions and `colleague-data-access` skill guide future assistant sessions. The `colleague-api-catalog` skill provides a bounded search workflow for the locally downloaded, Git-ignored API YAML catalog used in non-GraphQL integrations. Depending on the client, newly added instructions or skills may require reloading the workspace or starting a new session.
 
+## Viewing API catalog YAML in VS Code
+
+The workspace settings open `.yaml` and `.yml` files under
+`api_yaml_downloads` with a local Swagger UI custom editor. Other YAML files
+retain their normal editor. Choose **Show YAML Source** in the preview toolbar,
+or use **Reopen Editor With...** and select **Text Editor**, to see the source.
+
+The custom editor uses the installed **Swagger Viewer** (`arjun.swagger-viewer`)
+extension's bundled Swagger UI and YAML parser. It renders locally, blocks
+network requests and disables **Try it out**; external `$ref` files or URLs
+therefore cannot be resolved. Internal component references remain available.
+The preview uses a light background for readable Swagger UI text even when the
+VS Code theme is dark.
+If the viewer's internal bundled dependencies change after an update, the
+custom editor may require an update.
+
+On another VS Code installation, install Swagger Viewer, then copy
+`.vscode\catalog-swagger-preview` into the local extensions directory as
+`local.catalog-swagger-preview-0.1.0` and reload VS Code. On Windows:
+
+```powershell
+Copy-Item -Recurse .vscode\catalog-swagger-preview "$env:USERPROFILE\.vscode\extensions\local.catalog-swagger-preview-0.1.0"
+```
+
+Reload the VS Code window after installation. To remove the automatic preview,
+remove the two `workbench.editorAssociations` entries in
+[settings.json](.vscode/settings.json).
+
 ## Example: applicants in a term
 
 The [applicant LDAP verification feed](generated-pipelines/applicant-ldap-verification-feed/README.md) contains the numbered fittings and complete setup instructions. A matching copy remains in `examples`. It selects applications by `academicPeriod16.code`, then follows the applicant relationship to credentials, birthdate, and addresses in a **single GraphQL query**. It relies on the current schema and must still be tested in DataConnect against actual data.

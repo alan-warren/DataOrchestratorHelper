@@ -1,0 +1,6 @@
+{
+  "workbench.editorAssociations": {
+    "**/api_yaml_downloads/**/*.yaml": "catalogSwaggerPreview.editor",
+    "**/api_yaml_downloads/**/*.yml": "catalogSwaggerPreview.editor"
+  }
+}
